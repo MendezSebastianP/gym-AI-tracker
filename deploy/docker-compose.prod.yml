@@ -9,13 +9,20 @@ services:
   # Override frontend to not expose port directly (Caddy handles it)
   frontend:
     ports: []
+    restart: always
 
   # Override API to not expose port directly
   api:
     ports: []
+    restart: always
     networks:
       - default
       - observability
+
+  # Base compose leaves postgres without a restart policy — in prod it must
+  # come back up after a reboot or Docker daemon restart
+  postgres:
+    restart: always
 
   # Caddy — reverse proxy with automatic HTTPS
   caddy:
