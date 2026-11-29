@@ -10,6 +10,11 @@ services:
   frontend:
     ports: []
     restart: always
+    # Compiled build instead of the dev server: `vite` polled the whole tree (~2 % CPU, 24/7)
+    # and served unbundled modules without the PWA service worker. Rebuilt on every start
+    # (redeploy.sh restarts this container after `git reset`); a failed build keeps serving
+    # the previous one. No type-check here, same as the dev server: `make test` does it.
+    command: ["sh", "-c", "npm install --no-audit --no-fund && (npx vite build --outDir /tmp/dist-next --emptyOutDir && rm -rf dist && mv /tmp/dist-next dist || echo 'vite build failed: serving the previous build') && exec npx vite preview --host 0.0.0.0 --port 5173 --strictPort"]
 
   # Override API to not expose port directly
   api:
