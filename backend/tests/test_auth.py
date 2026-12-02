@@ -79,10 +79,10 @@ class TestUpdateMe:
         assert r.status_code == 200
         assert r.json()["settings"]["timer_mode"] == "timer"
 
-    def test_update_settings_cannot_overwrite_server_managed_keys(self, client):
+    def test_update_settings_cannot_overwrite_server_managed_keys(self, client, promo_code):
         headers = register_and_login(client, "settings-managed@example.com")
         # Seed a redeemed code via real flow
-        r1 = client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
+        r1 = client.post("/api/gamification/shop/promo", json={"code": promo_code}, headers=headers)
         assert r1.status_code == 200
 
         # Attempt to clear redeemed_codes via /auth/me should be ignored
@@ -92,7 +92,7 @@ class TestUpdateMe:
             headers=headers,
         )
         assert r2.status_code == 200
-        assert "PACHO" in (r2.json().get("settings", {}).get("redeemed_codes", []))
+        assert promo_code in (r2.json().get("settings", {}).get("redeemed_codes", []))
 
     def test_onboarding_progress_true_flags_ignored_in_profile_update(self, client):
         headers = register_and_login(client, "onboarding-secure@example.com")

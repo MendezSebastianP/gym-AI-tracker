@@ -37,6 +37,16 @@ def _isolate_from_host_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+TEST_PROMO_CODE = "TESTPROMO"
+
+
+@pytest.fixture
+def promo_code(monkeypatch):
+    """Configure a promo code worth 2000 coins (codes now come from PROMO_CODES_JSON)."""
+    monkeypatch.setenv("PROMO_CODES_JSON", f'{{"{TEST_PROMO_CODE.lower()}": 2000}}')
+    return TEST_PROMO_CODE
+
+
 @pytest.fixture(scope="function")
 def db_engine():
     """Engine + schema for a single test; cleaned up afterwards."""

@@ -1,8 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException
+import json
+import logging
+import os
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.limiter import limiter
 from app.models.user import User
 from app.models.quest import Quest, UserQuest
 from app.gamification import _update_quest_progress, claim_quest_reward, assign_quests, exp_for_next_level, compute_streak_weeks, _streak_coins, _current_iso_week_str, _get_week_boundaries, compute_unclaimed_streak_data, get_streak_week_slots
@@ -482,9 +487,29 @@ def activate_skin(
 
 # ── Promo Codes ───────────────────────────────────────────────────────────────
 
-PROMO_CODES = {
-    "PACHO": 2_000,
-}
+# Codes come from the PROMO_CODES_JSON env var, e.g. {"SOMECODE": 2000}.
+# Never hard-code them here: the repository is public. Unset/empty = no code.
+_logger = logging.getLogger(__name__)
+
+
+def _promo_codes() -> dict[str, int]:
+    raw = os.getenv("PROMO_CODES_JSON", "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        _logger.warning("PROMO_CODES_JSON is not valid JSON: promo codes disabled")
+        return {}
+    if not isinstance(data, dict):
+        _logger.warning("PROMO_CODES_JSON must be a JSON object: promo codes disabled")
+        return {}
+    return {
+        code.strip().upper(): reward
+        for code, reward in data.items()
+        if isinstance(code, str) and code.strip()
+        and isinstance(reward, int) and not isinstance(reward, bool) and reward > 0
+    }
 
 
 class PromoCodeRequest(BaseModel):
@@ -492,14 +517,16 @@ class PromoCodeRequest(BaseModel):
 
 
 @router.post("/shop/promo")
+@limiter.limit("10/hour")  # no code guessing
 def redeem_promo_code(
+    request: Request,
     req: PromoCodeRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     """Redeem a promo code for coins."""
     code_upper = req.code.strip().upper()
-    reward = PROMO_CODES.get(code_upper)
+    reward = _promo_codes().get(code_upper)
 
     if not reward:
         raise HTTPException(status_code=400, detail="Invalid promo code")

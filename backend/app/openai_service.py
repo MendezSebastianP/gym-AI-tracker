@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 OPENAI_MODEL = "gpt-4o"
 MAX_OUTPUT_TOKENS = 2000
+# Free text a user adds to a progression report; capped to bound gpt-4o cost.
+REPORT_USER_CONTEXT_MAX_CHARS = 500
 
 # ── System prompt ────────────────────────────────────────────────────────────
 
@@ -635,6 +637,9 @@ async def generate_report_ai(
         "## Exercise Catalog",
         catalog_str,
     ]
+    # Defensive cap (the endpoint already rejects longer input): never send
+    # unbounded user text to the model.
+    user_context = (user_context or "").strip()[:REPORT_USER_CONTEXT_MAX_CHARS]
     if user_context:
         user_message_parts.insert(0, f"## User Focus Request\n{user_context}\n")
 

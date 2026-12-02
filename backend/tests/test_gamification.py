@@ -109,49 +109,62 @@ class TestShop:
 
 
 class TestPromoCode:
-    def test_redeem_invalid_code(self, client):
+    def test_redeem_invalid_code(self, client, promo_code):
         headers = register_and_login(client)
         r = client.post("/api/gamification/shop/promo", json={"code": "INVALID"}, headers=headers)
         assert r.status_code == 400
 
-    def test_redeem_valid_code(self, client):
+    def test_no_code_is_valid_without_configuration(self, client):
+        # The historical hard-coded code is public: it must not work any more.
         headers = register_and_login(client)
         r = client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
+        assert r.status_code == 400
+
+    @pytest.mark.parametrize("raw", ["not json", "[1, 2]", '{"X": "2000"}', '{"X": -5}', '{"X": true}'])
+    def test_malformed_configuration_disables_codes(self, client, monkeypatch, raw):
+        monkeypatch.setenv("PROMO_CODES_JSON", raw)
+        headers = register_and_login(client)
+        r = client.post("/api/gamification/shop/promo", json={"code": "X"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_redeem_valid_code(self, client, promo_code):
+        headers = register_and_login(client)
+        r = client.post("/api/gamification/shop/promo", json={"code": promo_code.lower()}, headers=headers)
         assert r.status_code == 200
         data = r.json()
         assert data["success"] is True
         assert data["coins_awarded"] == 2_000
         assert data["currency"] == 2_010  # 10 initial + 2000 promo
 
-    def test_redeem_duplicate_code(self, client):
+    def test_redeem_duplicate_code(self, client, promo_code):
         headers = register_and_login(client)
-        client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
-        r = client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
+        client.post("/api/gamification/shop/promo", json={"code": promo_code}, headers=headers)
+        r = client.post("/api/gamification/shop/promo", json={"code": promo_code}, headers=headers)
         assert r.status_code == 400
         assert "already redeemed" in r.json()["detail"].lower()
 
-    def test_redeem_duplicate_still_blocked_after_settings_update(self, client):
+    def test_redeem_duplicate_still_blocked_after_settings_update(self, client, promo_code):
         headers = register_and_login(client, "promo-settings@example.com")
 
-        first = client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
+        first = client.post("/api/gamification/shop/promo", json={"code": promo_code}, headers=headers)
         assert first.status_code == 200
 
         # Generic /auth/me settings update must not wipe server-managed redeemed_codes.
         r_update = client.put("/api/auth/me", json={"settings": {"language": "en"}}, headers=headers)
         assert r_update.status_code == 200
 
-        second = client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
+        second = client.post("/api/gamification/shop/promo", json={"code": promo_code}, headers=headers)
         assert second.status_code == 400
         assert "already redeemed" in second.json()["detail"].lower()
 
 
 class TestBuyAndActivateTheme:
-    def test_full_theme_flow(self, client):
+    def test_full_theme_flow(self, client, promo_code):
         """Buy a theme with promo coins, activate it, verify active."""
         headers = register_and_login(client)
 
         # Step 1: Get coins via promo
-        r = client.post("/api/gamification/shop/promo", json={"code": "PACHO"}, headers=headers)
+        r = client.post("/api/gamification/shop/promo", json={"code": promo_code}, headers=headers)
         assert r.status_code == 200
 
         # Step 2: Buy light theme (costs 50 coins)

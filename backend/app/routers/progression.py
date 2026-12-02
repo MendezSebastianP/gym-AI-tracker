@@ -6,17 +6,19 @@ Mode C: Full Progression Report (algorithmic + AI)
 """
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.limiter import limiter
+from app.openai_service import REPORT_USER_CONTEXT_MAX_CHARS
 from app.models.user import User
 from app.models.routine import Routine
 from app.models.progression import ProgressionReport, ProgressionFeedback
 
 class ReportRequest(BaseModel):
-    user_context: Optional[str] = None
+    user_context: Optional[str] = Field(default=None, max_length=REPORT_USER_CONTEXT_MAX_CHARS)
     use_joker: bool = False
 
 
@@ -116,6 +118,7 @@ def get_latest_report(
 
 
 @router.post("/report/{routine_id}")
+@limiter.limit("5/hour")  # each report is a gpt-4o call
 async def generate_report(
     request: Request,
     routine_id: int,
