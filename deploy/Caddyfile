@@ -34,17 +34,20 @@ http://kairos.sebmendez.dev {
         -Server
     }
 
-    # ── API docs: LAN-only (10.x / 172.16.x / 192.168.x / localhost) ────
-    @docsExternal {
-        path /docs /openapi.json
-        not remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.1
-    }
-    respond @docsExternal 403
+    # ── API docs: local only, never through the tunnel ───────────────────
+    # Internet traffic reaches Caddy only via the Cloudflare tunnel, which
+    # always sets Cf-Connecting-Ip (overwriting any client value). The peer
+    # IP is useless: it is always the Docker gateway (172.x). The `respond`
+    # must sit inside the handle blocks: at site level it sorts after
+    # `handle` and never runs.
+    @viaTunnel header Cf-Connecting-Ip *
 
     handle /docs {
+        respond @viaTunnel 403
         reverse_proxy api:8000
     }
     handle /openapi.json {
+        respond @viaTunnel 403
         reverse_proxy api:8000
     }
 

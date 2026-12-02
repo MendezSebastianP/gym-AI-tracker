@@ -2,13 +2,15 @@
 # Usage: docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d
 #
 # This overlays production-specific services on top of the base docker-compose.yml:
-# - Caddy reverse proxy (auto HTTPS via Let's Encrypt)
+# - Caddy reverse proxy (plain HTTP on 127.0.0.1:80, behind the Cloudflare tunnel)
 # - Webhook listener (auto-deploy on push to main)
 
 services:
-  # Override frontend to not expose port directly (Caddy handles it)
+  # Override frontend to not expose port directly (Caddy handles it).
+  # `!reset` is required: a plain `ports: []` is merged with the base list
+  # and left 5173 published on 0.0.0.0.
   frontend:
-    ports: []
+    ports: !reset []
     restart: always
     # Compiled build instead of the dev server: `vite` polled the whole tree (~2 % CPU, 24/7)
     # and served unbundled modules without the PWA service worker. Rebuilt on every start
@@ -18,8 +20,11 @@ services:
 
   # Override API to not expose port directly
   api:
-    ports: []
+    ports: !reset []
     restart: always
+    # No --reload in production: redeploy.sh restarts this container after
+    # `git reset`, which picks up the new code.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     networks:
       - default
       - observability
@@ -29,13 +34,15 @@ services:
   postgres:
     restart: always
 
-  # Caddy — reverse proxy with automatic HTTPS
+  # Caddy — reverse proxy (plain HTTP: TLS terminates at Cloudflare).
+  # Published on loopback only: the Cloudflare tunnel (cloudflared on the
+  # host) targets localhost:80, so nothing else may reach it. This is also
+  # what makes Cf-Connecting-Ip trustworthy for rate limiting and /docs.
   caddy:
     image: caddy:2-alpine
     restart: always
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:80:80"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile
       - caddy_data:/data
@@ -55,14 +62,15 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
-      # Whitelist only what docker compose build/up/exec needs
+      # Only what redeploy.sh uses: containers/{id}/restart, containers/{id}/json,
+      # containers/{id}/exec and exec/{id}/start
       CONTAINERS: 1
-      IMAGES: 1
-      NETWORKS: 1
-      VOLUMES: 1
       POST: 1
-      BUILD: 1
       EXEC: 1
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      BUILD: 0
       # Everything else off
       SWARM: 0
       AUTH: 0
@@ -92,7 +100,8 @@ services:
       # Docker socket removed — routed through restricted dockerproxy instead
       - .:/app
     working_dir: /app
-    command: ["-verbose", "-hooks=/etc/webhook/hooks.json", "-hotreload"]
+    # -template: hooks.json reads the HMAC secret from WEBHOOK_SECRET (never commit it)
+    command: ["-verbose", "-hooks=/etc/webhook/hooks.json", "-hotreload", "-template", "-http-methods=POST"]
     environment:
       - WEBHOOK_SECRET=${WEBHOOK_SECRET}
       - DOCKER_HOST=tcp://dockerproxy:2375

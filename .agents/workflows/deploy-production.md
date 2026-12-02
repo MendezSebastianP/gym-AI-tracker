@@ -38,7 +38,8 @@ Generate a random secret:
 openssl rand -hex 32
 ```
 Then:
-- Edit `deploy/hooks.json` and replace `CHANGE_ME_TO_A_RANDOM_SECRET` with this value
+- Put it in `.env` as `WEBHOOK_SECRET=...` (never in `deploy/hooks.json`: the repo is public;
+  the webhook runs with `-template` and reads it with `getenv`)
 - Save this secret — you'll need it for the GitHub webhook setup
 
 ### 5. Install git for the webhook container
@@ -111,7 +112,8 @@ Caddy handles this **automatically**. When you first start with a valid domain:
 
 ### Webhook not triggering
 - Check: `docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml logs webhook`
-- Verify the secret matches between `hooks.json` and GitHub
+- Verify `WEBHOOK_SECRET` in `.env` matches GitHub, then recreate the container:
+  `docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d webhook`
 - Test manually: `curl -X POST http://localhost:9000/hooks/redeploy`
 
 ### SSL certificate errors
