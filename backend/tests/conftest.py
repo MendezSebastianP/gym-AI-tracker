@@ -28,6 +28,15 @@ def _make_engine():
     return eng, db_file
 
 
+@pytest.fixture(autouse=True)
+def _isolate_from_host_env(monkeypatch):
+    """The test container inherits the production .env (ADMIN_EMAILS, ...).
+    Clear the variables that change app behaviour so tests are hermetic;
+    tests that need them set them explicitly with monkeypatch.setenv."""
+    for name in ("ADMIN_EMAILS", "PROMO_CODES_JSON"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(scope="function")
 def db_engine():
     """Engine + schema for a single test; cleaned up afterwards."""

@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
@@ -31,6 +32,19 @@ _SERVER_MANAGED_SETTINGS_KEYS = {
     "active_theme",
     "active_streak_skin",
 }
+
+
+def normalize_email(email: str) -> str:
+    """Canonical form used for storage, lookups and the ADMIN_EMAILS allowlist.
+
+    Without it, "Owner@example.com" registered as a new account next to
+    "owner@example.com" and was then promoted by the case-insensitive admin check.
+    """
+    return email.strip().lower()
+
+
+def _find_user_by_email(db: Session, email: str) -> User | None:
+    return db.query(User).filter(func.lower(User.email) == normalize_email(email)).first()
 
 
 def _merge_safe_user_settings(existing: dict | None, patch: dict | None) -> dict:
@@ -65,12 +79,12 @@ def _issue_tokens(db_user: User, db: Session) -> dict:
 @router.post("/register", response_model=Token)
 @limiter.limit("3/day")  # SEC-03: max 3 registrations per IP per day
 def register(request: Request, user: UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.email == user.email).first()
-    if db_user:
+    email = normalize_email(user.email)
+    if _find_user_by_email(db, email):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     hashed_password = get_password_hash(user.password)
-    new_user = User(email=user.email, password_hash=hashed_password, currency=10)
+    new_user = User(email=email, password_hash=hashed_password, currency=10)
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
@@ -80,7 +94,7 @@ def register(request: Request, user: UserCreate, db: Session = Depends(get_db)):
 @router.post("/login", response_model=Token)
 @limiter.limit("5/minute")  # SEC-03: prevent brute force
 def login(request: Request, user: UserLogin, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.email == user.email).first()
+    db_user = _find_user_by_email(db, user.email)
     # Always run bcrypt — even for unknown emails — so response time is identical
     # regardless of whether the account exists (prevents timing-based enumeration)
     hash_to_check = db_user.password_hash if db_user else _DUMMY_HASH

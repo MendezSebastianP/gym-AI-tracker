@@ -16,7 +16,10 @@ def _sync_admin_membership(db: Session, user: User) -> User:
     if not admin_emails:
         return user
 
-    should_be_admin = user.email.strip().lower() in admin_emails
+    # Exact match on the stored address (stored lower-cased at registration;
+    # ADMIN_EMAILS entries are lower-cased by get_csv_env). Never normalise the
+    # stored value here: that let a look-alike account claim the admin address.
+    should_be_admin = user.email in admin_emails
     if user.is_admin != should_be_admin:
         user.is_admin = should_be_admin
         db.add(user)
